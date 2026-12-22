@@ -13,6 +13,7 @@ from ..reference_prompt import reference_prompt
 from ..types import Capability, ParameterSpec
 from .common import execute_generation, image_output, video_output
 from .references import Reference, ReferenceCollection, _split_batch
+from ..validation import _validate_value
 
 
 _CATALOG = runtime_catalog()
@@ -428,13 +429,24 @@ class CatalogGeneratorNode:
     CAPABILITIES: tuple[Capability, ...] = ()
 
     @classmethod
-    def VALIDATE_INPUTS(cls, model):
+    def VALIDATE_INPUTS(cls, model, duration=None):
         try:
             spec = _CATALOG.get(model)
             if spec.capability not in cls.CAPABILITIES or spec.status.value != "active":
                 return "The selected model is incompatible with this node."
         except Exception:
             return "Unknown model ID."
+        # The shared duration choices may differ from the selected model.
+        # Validate against that model rather than the union.
+        if duration is not None:
+            param = spec.parameter_map.get("duration")
+            if param and not param.read_only:
+                if param.type == "integer" and isinstance(duration, float) and duration.is_integer():
+                    duration = int(duration)
+                try:
+                    _validate_value(param, duration)
+                except ValidationError as error:
+                    return str(error)
         return True
 
 
