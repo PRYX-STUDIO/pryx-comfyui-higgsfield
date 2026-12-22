@@ -13,6 +13,7 @@ function fixture() {
     })) {
         factories[factoryType] = (node, name, inputData) => {
             const options = inputData[inputData.length - 1] || {};
+            if (node.widgets.some((widget) => widget.name === name)) name += '#1';
             const widget = { name, type: widgetType, value: options.default, options: { ...options } };
             node.widgets.push(widget);
             return { widget };
@@ -33,24 +34,9 @@ function fixture() {
             const index = node.widgets?.indexOf(widget) ?? -1;
             if (index >= 0 && Array.isArray(node.widgets_values)) node.widgets_values[index] = value;
         },
-        replaceWidgetWithNativeType(node, widget, factoryType, inputData) {
-            const index = node.widgets.indexOf(widget);
-            if (index < 0) return widget;
-            const created = factories[factoryType](node, widget.name, inputData, context.app);
-            const replacement = created.widget || created;
-            widget.onRemove?.();
-            node.widgets.splice(index, 1);
-            const appendedIndex = node.widgets.indexOf(replacement);
-            node.widgets.splice(appendedIndex, 1);
-            node.widgets.splice(index, 0, replacement);
-            replacement.label = widget.label;
-            replacement.hidden = widget.hidden;
-            replacement.options = { ...(replacement.options || {}), ...(widget.options || {}) };
-            if (Array.isArray(node.widgets_values)) node.widgets_values[index] = widget.value;
-            return replacement;
-        },
     };
     vm.createContext(context);
+    vm.runInContext(source.slice(source.indexOf('function replaceWidgetWithNativeType'), source.indexOf('function parameterWidgetDefinition')), context);
     const start = source.indexOf('const PARAMETER_HINTS =');
     const end = source.indexOf('function modelTooltip', start);
     assert.notEqual(start, -1);
@@ -151,10 +137,12 @@ test('an empty preset catalog does not invent a selectable style', async () => {
 
 test('appearance categories and options are filtered by the current tier', () => {
     const context = metadataFixture();
-    const options = { categories: [
-        { key: 'human', tiers: ['normal'], options: [{ key: 'hair', tiers: null }, { key: 'fur', tiers: ['cats'] }] },
-        { key: 'animal', tiers: ['cats'], options: [{ key: 'paws', tiers: null }] },
-    ] };
+    const options = {
+        categories: [
+            { key: 'human', tiers: ['normal'], options: [{ key: 'hair', tiers: null }, { key: 'fur', tiers: ['cats'] }] },
+            { key: 'animal', tiers: ['cats'], options: [{ key: 'paws', tiers: null }] },
+        ]
+    };
     const result = context.applicableAppearanceCategories(options, 'normal');
     assert.equal(result.length, 1);
     assert.equal(result[0].key, 'human');
@@ -224,4 +212,27 @@ test('model-specific JSON parameters use multiline text widgets', () => {
     assert.equal(widget.type, 'text');
     assert.equal(widget.options.multiline, true);
     assert.equal(widget.value, oldValue);
+});
+test('factory failure restores the original widget', () => {
+    const context = fixture();
+    const original = { name: 'duration', type: 'combo', value: 7, options: {} };
+    const node = makeNode(original);
+    context.ComfyWidgets.INT = () => { throw new Error('factory failed'); };
+    assert.throws(() => context.replaceWidgetWithNativeType(node, original, 'INT', ['INT', {}]), /factory failed/);
+    assert.strictEqual(node.widgets[1], original);
+    assert.equal(node.widgets.length, 3);
+    assert.deepEqual(node.widgets_values, ['a', 7, 'b']);
+});
+test('replacement preserves names across factory types', () => {
+    const context = fixture();
+    for (const type of ['INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO']) {
+        const original = { name: 'other', value: 3, label: 'Other', hidden: true, options: {} };
+        const node = makeNode(original);
+        const replacement = context.replaceWidgetWithNativeType(node, original, type, [type, { default: 3 }]);
+        assert.equal(replacement.name, 'other');
+        assert.equal(replacement.label, 'Other');
+        assert.equal(replacement.hidden, true);
+        assert.strictEqual(node.widgets[1], replacement);
+        assert.equal(node.widgets_values[1], 3);
+    }
 });

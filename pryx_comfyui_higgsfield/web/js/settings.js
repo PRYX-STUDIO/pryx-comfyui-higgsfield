@@ -446,20 +446,22 @@ function replaceWidgetWithNativeType(node, widget, factoryType, inputData) {
         throw new Error(`ComfyUI does not provide the ${factoryType} widget factory.`);
     }
 
-    const created = factory(node, widget.name, inputData, app);
-    const replacement = created?.widget || created;
-    if (!replacement || !node.widgets.includes(replacement)) {
-        throw new Error(`ComfyUI failed to create the ${factoryType} widget for ${widget.name}.`);
-    }
-
-    // ComfyUI widget types carry their own drawing and pointer handlers. Replace
-    // the widget through the native factory instead of changing `widget.type`.
-    widget.onRemove?.();
     node.widgets.splice(index, 1);
+    let replacement;
+    try {
+        const created = factory(node, widget.name, inputData, app);
+        replacement = created?.widget || created;
+        if (!replacement || !node.widgets.includes(replacement)) {
+            throw new Error(`ComfyUI failed to create the ${factoryType} widget for ${widget.name}.`);
+        }
+    } catch (error) {
+        node.widgets.splice(index, 0, widget);
+        throw error;
+    }
+    widget.onRemove?.();
     const appendedIndex = node.widgets.indexOf(replacement);
     node.widgets.splice(appendedIndex, 1);
     node.widgets.splice(index, 0, replacement);
-
     replacement.label = widget.label;
     replacement.hidden = widget.hidden;
     replacement.options = { ...(replacement.options || {}), ...(widget.options || {}) };

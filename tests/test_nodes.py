@@ -182,3 +182,14 @@ def test_model_catalog_selects_requested_model_and_returns_limits():
     params = {p["name"]: p for p in parsed["model"]["parameters"]}
     assert params["image_urls"]["max_items"] == 10
     assert params["video_urls"]["max_items"] == 5
+
+
+def test_duration_uses_selected_model_constraints():
+    ranged = "wan-v2-7-text-to-video"
+    discrete = "minimax-hailuo-2-3-standard-text-to-video"
+    assert TextToVideoNode.VALIDATE_INPUTS(ranged, 3) is True
+    assert TextToVideoNode.VALIDATE_INPUTS(ranged, 3.0) is True
+    assert TextToVideoNode.VALIDATE_INPUTS(ranged, 1) is not True
+    assert TextToVideoNode.VALIDATE_INPUTS(ranged, 3.5) is not True
+    assert TextToVideoNode.VALIDATE_INPUTS(discrete, 6) is True
+    assert TextToVideoNode.VALIDATE_INPUTS(discrete, 3) is not True
